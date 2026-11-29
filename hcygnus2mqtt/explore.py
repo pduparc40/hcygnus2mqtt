@@ -49,7 +49,9 @@ def parse_range(text: str) -> tuple[str, int, int]:
 
 # --------------------------------------------------------------------- probe
 def probe(port: str, units: list[int], bauds: list[int], parities: list[str], timeout: float) -> int:
-    targets = [("holding", 0), ("holding", 256), ("holding", 768), ("input", 0), ("input", 256)]
+    # 1 et 257 = identification et 1re sonde du Dixell IC121CX (doc MTA) ; le reste en filet
+    targets = [("holding", 1), ("holding", 257), ("holding", 0), ("holding", 256), ("holding", 768),
+               ("input", 0), ("input", 256)]
     found = 0
     for baud, parity in itertools.product(bauds, parities):
         print(f"--- {baud} bauds, parité {parity}")

@@ -36,7 +36,7 @@ options:
   poll_interval: 10         # secondes entre deux interrogations
   republish_every: 30       # republie toutes les valeurs tous les N cycles
   discovery: true           # auto-découverte Home Assistant
-  include_unverified: false # true : expose aussi les registres encore devinés (catégorie Diagnostic)
+  include_unverified: false # true : expose aussi les registres non encore confirmés sur la machine (catégorie Diagnostic)
   allow_writes: false       # ⚠️ laisser à false tant que la table n'est pas vérifiée
   allow_unverified_writes: false
   # only: [water_in_temp, water_out_temp]   # restreindre à certaines clés

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hcygnus2mqtt"
-version = "0.3.0"
+version = "0.4.0"
 description = "PAC MTA HCygnus Tech : identification de la table Modbus RTU et intégration Home Assistant via MQTT"
 readme = "README.md"
 license = { text = "Apache-2.0" }

@@ -66,6 +66,7 @@ class Bridge:
         self.modbus = Modbus(self.cfg.get("modbus", {}), int(self.dev.get("unit", 1)))
         self.last: dict[str, Any] = {}
         self.last_raw: dict[str, list[int]] = {}
+        self.last_write: dict[str, float] = {}
         self.failed_blocks: dict[tuple, float] = {}
         self.stop_event = threading.Event()
         self.mqtt = self._make_mqtt()
@@ -127,13 +128,26 @@ class Bridge:
         if not reg.verified and not self.allow_unverified_writes:
             log.warning("Écriture refusée pour %s : registre non vérifié", key)
             return
+        now = time.monotonic()
+        last = self.last_write.get(key)
+        if reg.min_write_interval and last is not None and now - last < reg.min_write_interval:
+            log.warning("Écriture refusée pour %s : dernière écriture il y a %.0f s (min_write_interval=%.0f s)",
+                        key, now - last, reg.min_write_interval)
+            return
         try:
             words = reg.encode(payload)
             log.info("Écriture %s = %s → %s@%d %s", key, payload, reg.table, reg.address, words)
             self.modbus.write(reg.table, reg.address, words)
-            # relecture immédiate pour confirmer
-            value = reg.decode(self.modbus.read(reg.table, reg.address, reg.width))
-            self._publish_value(reg, value, force=True)
+            self.last_write[key] = now
+            if reg.is_command_only:
+                return
+            # relecture immédiate pour confirmer : sur les régulateurs Dixell, une écriture
+            # peut être ignorée si l'afficheur n'est pas sur sa page principale.
+            read_back = self.modbus.read(reg.table, reg.address, reg.width)
+            if read_back != words:
+                log.warning("Écriture %s non prise en compte : relu %s au lieu de %s "
+                            "(afficheur de la PAC hors page principale ?)", key, read_back, words)
+            self._publish_value(reg, reg.decode(read_back), force=True)
         except (ValueError, ModbusError) as exc:
             log.error("Échec d'écriture %s : %s", key, exc)
 

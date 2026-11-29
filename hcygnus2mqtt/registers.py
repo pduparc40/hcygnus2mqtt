@@ -9,7 +9,7 @@ import yaml
 
 TABLES = ("holding", "input", "coil", "discrete")
 TYPES = ("int16", "uint16", "int32", "uint32", "bool")
-COMPONENTS = ("sensor", "binary_sensor", "number", "select", "switch")
+COMPONENTS = ("sensor", "binary_sensor", "number", "select", "switch", "button")
 
 
 @dataclass
@@ -35,6 +35,8 @@ class Register:
     verified: bool = False              # False = registre deviné, non confirmé sur la machine
     note: str | None = None
     word_order: str = "big"             # pour int32/uint32 : "big" (MSW d'abord) ou "little"
+    press_value: int | None = None      # bouton : mot écrit tel quel à chaque appui (ex. 0x8080)
+    min_write_interval: float = 0       # secondes minimum entre deux écritures (préserve l'EEPROM)
 
     def __post_init__(self) -> None:
         if self.table not in TABLES:
@@ -50,6 +52,18 @@ class Register:
         if self.writable and self.table in ("input", "discrete"):
             raise ValueError(f"{self.key}: les tables input/discrete sont en lecture seule")
         self.options = {int(k): str(v) for k, v in (self.options or {}).items()}
+        if self.component == "button":
+            if self.press_value is None:
+                raise ValueError(f"{self.key}: un bouton doit définir press_value")
+            if not 0 <= int(self.press_value) <= 0xFFFF:
+                raise ValueError(f"{self.key}: press_value doit tenir sur 16 bits")
+            self.press_value = int(self.press_value)
+            self.writable = True
+
+    @property
+    def is_command_only(self) -> bool:
+        """Bouton : on écrit, on ne lit jamais (le registre peut avoir un autre sens en lecture)."""
+        return self.component == "button"
 
     @property
     def width(self) -> int:
@@ -92,6 +106,8 @@ class Register:
     # ---------------------------------------------------------------- encodage
     def encode(self, value: Any) -> list[int]:
         """Convertit une valeur venant de MQTT en mots à écrire."""
+        if self.is_command_only:
+            return [self.press_value]
         if self.is_bit_table or self.type == "bool":
             return [1 if _truthy(value) else 0]
 
@@ -144,7 +160,9 @@ def build_blocks(registers: list[Register], max_gap: int = 8, max_len: int = 64)
     """Regroupe les registres proches pour minimiser le nombre de requêtes."""
     blocks: list[Block] = []
     for table in TABLES:
-        regs = sorted((r for r in registers if r.table == table), key=lambda r: r.address)
+        regs = sorted(
+            (r for r in registers if r.table == table and not r.is_command_only), key=lambda r: r.address
+        )
         current: Block | None = None
         for r in regs:
             end = r.address + r.width

@@ -1,42 +1,52 @@
-# Table de registres — MTA HCygnus Tech (testé sur : 171)
+# Table de registres — MTA HCygnus Tech (MCHCY / HCY 013 à 301), régulateur Dixell IC121CX
 #
-# ⚠️  MTA ne publie pas cette table. Tout ce qui porte `verified: false` est une
-#     HYPOTHÈSE à confirmer avec `hcygnus2mqtt watch` / `scan` (voir docs/DISCOVERY.md).
-#     Les adresses ci-dessous sont des points de départ, pas des vérités.
+# Source : documentation transmise par MTA (nov. 2026) :
+#   - manuel d'instructions MTA « Pompes à chaleur MCHCY-HCY 013÷301 » (réf. 38178800799) ;
+#   - extrait Dixell / xConnect « IC121CX — Modbus RTU » (variables Modbus).
+# Ces documents ne sont pas redistribués ici ; seules les adresses et leur sens sont repris.
 #
-# Hypothèses de départ :
-#  - le régulateur est un Dixell (MTA livre l'option xWEB300D EVO, produit Dixell) ;
-#  - les régulateurs Dixell transmettent les températures en entier signé ×10 (215 = 21,5 °C) ;
-#  - sur beaucoup de modèles Dixell, les paramètres utilisateur commencent au registre
-#    holding 768 dans l'ordre du manuel (1er paramètre = 768, 2e = 769, …) ;
-#  - l'écriture se fait par la fonction 16 (write multiple registers).
+# Les adresses sont celles de la colonne « ADRESSE MODBUS (DEC) » de la doc.
+# Elles restent `verified: false` tant qu'elles n'ont pas été comparées à l'afficheur
+# sur une vraie machine (voir docs/PHASE1_IDENTIFICATION.md). Deux points à confirmer
+# lors de cette vérification :
+#  - le décalage d'adresse : la doc peut compter à partir de 1 ; si une valeur se trouve
+#    à l'adresse voisine (n-1), décaler toute la table d'autant ;
+#  - l'échelle des températures : hypothèse Dixell habituelle, entier signé ×0,1 °C.
 #
-# Champs disponibles : key, name, table (holding|input|coil|discrete), address,
+# Règles d'écriture données par la doc :
+#  - écriture par la fonction 16 (write multiple registers) ;
+#  - une écriture n'est prise en compte que si l'afficheur de la PAC est sur sa page
+#    principale (la passerelle relit et signale une écriture ignorée) ;
+#  - les consignes sont bornées par les paramètres ST05–ST08 de la machine.
+#
+# Champs : key, name, table (holding|input|coil|discrete), address,
 #   type (int16|uint16|int32|uint32|bool), scale, offset, bit (0-15), unit,
-#   device_class, state_class, component (sensor|binary_sensor|number|select|switch),
-#   options {valeur: libellé}, writable, min, max, step, icon, verified, note
-#
-# Quand un registre est confirmé : passe `verified: true` et ajoute dans `note`
-# comment tu l'as vérifié (ex. "valeur = affichage Pb1 ± 0,1 °C, 3 relevés").
+#   device_class, state_class, component (sensor|binary_sensor|number|select|switch|button),
+#   options {valeur: libellé}, writable, min, max, step, press_value, min_write_interval,
+#   icon, verified, note
 
 registers:
 
+  # ------------------------------------------------------------- identification
+  - key: firmware_word
+    name: Famille produit / version firmware (brut)
+    address: 1
+    type: uint16
+    icon: mdi:chip
+    verified: false
+    note: "bits 15-8 = code famille produit, bits 7-0 = version firmware"
+
+  - key: firmware_date_word
+    name: Date du firmware (brut)
+    address: 6
+    type: uint16
+    icon: mdi:calendar
+    verified: false
+    note: "bits 15-11 = jour, 10-7 = mois, 6-0 = année"
+
   # ------------------------------------------------------------- sondes
   - key: water_in_temp
-    name: Température retour eau
-    table: holding
-    address: 256
-    type: int16
-    scale: 0.1
-    unit: "°C"
-    device_class: temperature
-    state_class: measurement
-    verified: false
-    note: "hypothèse : 1re sonde (Pb1) du bloc des entrées analogiques"
-
-  - key: water_out_temp
-    name: Température départ eau
-    table: holding
+    name: Température retour eau (BEWIT)
     address: 257
     type: int16
     scale: 0.1
@@ -44,21 +54,10 @@ registers:
     device_class: temperature
     state_class: measurement
     verified: false
+    note: "sonde Pb1 = entrée eau évaporateur ; sonde de régulation en usine (CF03 = 0)"
 
-  - key: outdoor_temp
-    name: Température extérieure
-    table: holding
-    address: 258
-    type: int16
-    scale: 0.1
-    unit: "°C"
-    device_class: temperature
-    state_class: measurement
-    verified: false
-
-  - key: coil_temp
-    name: Température batterie / sonde de dégivrage
-    table: holding
+  - key: water_out_temp
+    name: Température départ eau (BEWOT)
     address: 259
     type: int16
     scale: 0.1
@@ -66,124 +65,331 @@ registers:
     device_class: temperature
     state_class: measurement
     verified: false
+    note: "sonde Pb2 = sortie eau évaporateur"
 
-  - key: high_pressure
-    name: Haute pression
-    table: holding
-    address: 260
+  - key: condensing_probe
+    name: Sonde condensation (BCP1)
+    address: 261
     type: int16
     scale: 0.1
-    unit: "bar"
-    device_class: pressure
+    state_class: measurement
+    icon: mdi:gauge
+    verified: false
+    note: "sonde Pb3 ; température ou pression selon CF06 (4-20 mA = pression) : unité à confirmer"
+
+  - key: outdoor_temp
+    name: Température extérieure (BAT1)
+    address: 263
+    type: int16
+    scale: 0.1
+    unit: "°C"
+    device_class: temperature
     state_class: measurement
     verified: false
-    note: "sur R410A en chauffage 45 °C, attendre ~27 bar ; à 0 ou figé = mauvaise adresse"
+    note: "sonde Pb4 ; en usine CF07 = 3 = température d'air extérieur"
 
-  # ------------------------------------------------------------- états
-  - key: status_word
-    name: Mot d'état (brut)
-    table: holding
-    address: 288
+  # ------------------------------------------------------------- consignes
+  - key: setpoint_cooling
+    name: Consigne froid (ST01)
+    component: number
+    address: 769
+    type: int16
+    scale: 0.1
+    unit: "°C"
+    device_class: temperature
+    min: 4
+    max: 25
+    step: 0.5
+    writable: true
+    min_write_interval: 900
+    verified: false
+    note: "bornes = ST05/ST06 en usine (4 / 25 °C) ; à adapter à la machine"
+
+  - key: setpoint_heating
+    name: Consigne chaud (ST03)
+    component: number
+    address: 771
+    type: int16
+    scale: 0.1
+    unit: "°C"
+    device_class: temperature
+    min: 25
+    max: 45
+    step: 0.5
+    writable: true
+    min_write_interval: 900
+    verified: false
+    note: "bornes = ST07/ST08 en usine (25 / 45 °C) ; consigne d'usine 40 °C"
+
+  - key: setpoint_active
+    name: Consigne réelle
+    address: 1537
+    type: int16
+    scale: 0.1
+    unit: "°C"
+    device_class: temperature
+    state_class: measurement
+    verified: false
+
+  - key: setpoint_cooling_read
+    name: Consigne froid (lecture)
+    address: 1538
+    type: int16
+    scale: 0.1
+    unit: "°C"
+    device_class: temperature
+    verified: false
+
+  - key: setpoint_heating_read
+    name: Consigne chaud (lecture)
+    address: 1539
+    type: int16
+    scale: 0.1
+    unit: "°C"
+    device_class: temperature
+    verified: false
+
+  # ------------------------------------------------------------- états machine
+  - key: unit_status_word
+    name: État machine I (brut)
+    address: 1281
     type: uint16
     icon: mdi:numeric
     verified: false
-    note: "garder brut tant que les bits ne sont pas identifiés ; utiliser watch pendant un démarrage"
 
-  - key: compressor_on
-    name: Compresseur
+  - key: unit_running
+    name: Unité en marche
     component: binary_sensor
     device_class: running
-    table: holding
-    address: 288
-    bit: 0
+    address: 1281
+    bit: 8
+    verified: false
+    note: "0 = veille ou off à distance ; 1 = en marche (froid ou chaud)"
+
+  - key: unit_status3_word
+    name: État machine III (brut)
+    address: 1283
+    type: uint16
+    icon: mdi:numeric
+    verified: false
+    note: "bits 6/14 et 7/15 : marche en froid / en chaud ; à observer pour en déduire le mode"
+
+  - key: onoff_by_input
+    name: Marche/arrêt imposé par entrée
+    component: binary_sensor
+    address: 1283
+    bit: 10
+    verified: false
+
+  - key: digital_inputs_word
+    name: Entrées numériques (brut)
+    address: 516
+    type: uint16
+    icon: mdi:numeric
+    verified: false
+
+  - key: remote_off_input
+    name: Off à distance (entrée)
+    component: binary_sensor
+    address: 516
+    bit: 11
+    verified: false
+
+  - key: remote_heatpump_input
+    name: Chaud demandé par entrée
+    component: binary_sensor
+    address: 516
+    bit: 1
+    verified: false
+    note: "n'a de sens qu'avec CF28 = 1 (mode imposé par entrée numérique)"
+
+  - key: antifreeze_input
+    name: Hors-gel (entrée)
+    component: binary_sensor
+    address: 516
+    bit: 7
+    verified: false
+
+  # ------------------------------------------------------------- relais
+  - key: relays_word
+    name: Relais (brut)
+    address: 2050
+    type: uint16
+    icon: mdi:numeric
+    verified: false
+
+  - key: compressor1_on
+    name: Compresseur 1
+    component: binary_sensor
+    device_class: running
+    address: 2050
+    bit: 8
+    verified: false
+
+  - key: compressor2_on
+    name: Compresseur 2
+    component: binary_sensor
+    device_class: running
+    address: 2050
+    bit: 9
+    verified: false
+    note: "modèles bi-compresseur (211 à 301) uniquement"
+
+  - key: supply_fan_on
+    name: Ventilateurs de refoulement
+    component: binary_sensor
+    device_class: running
+    address: 2050
+    bit: 10
+    verified: false
+
+  - key: condenser_fan_on
+    name: Ventilateurs de condensation
+    component: binary_sensor
+    device_class: running
+    address: 2050
+    bit: 11
+    verified: false
+
+  - key: antifreeze_heater_on
+    name: Résistance hors-gel
+    component: binary_sensor
+    device_class: heat
+    address: 2050
+    bit: 12
     verified: false
 
   - key: pump_on
     name: Circulateur
     component: binary_sensor
     device_class: running
-    table: holding
-    address: 288
-    bit: 1
+    address: 2050
+    bit: 13
     verified: false
 
-  - key: fan_on
-    name: Ventilateur
-    component: binary_sensor
-    device_class: running
-    table: holding
-    address: 288
-    bit: 2
-    verified: false
-
-  - key: defrost_active
-    name: Dégivrage en cours
-    component: binary_sensor
-    table: holding
-    address: 288
-    bit: 3
-    icon: mdi:snowflake-melt
-    verified: false
-
-  - key: alarm_active
-    name: Alarme
+  - key: alarm_relay_on
+    name: Relais d'alarme
     component: binary_sensor
     device_class: problem
-    table: holding
-    address: 290
-    bit: 0
+    address: 2049
+    bit: 11
     verified: false
 
-  - key: alarm_word
-    name: Code alarmes (brut)
-    table: holding
-    address: 290
+  # ------------------------------------------------------------- alarmes
+  - key: alarms4_word
+    name: Alarmes IV (brut)
+    address: 3332
     type: uint16
     icon: mdi:alert
     verified: false
+    note: "bits : 13 HP (A01), 14 BP (A02), 15 basse T Pb1 (A03), 0 basse T Pb2 (A04), 3 hors-gel (A07), 5 débit (A08), 6/7 thermique compr. 1/2, 9-12 sondes P1-P4"
+
+  - key: alarms5_word
+    name: Alarmes V (brut)
+    address: 3333
+    type: uint16
+    icon: mdi:alert
+    verified: false
+    note: "bits : 5 blocage machine (ALOC), 9 fin dégivrage (A12), 10-12 entretien, 15 fréquence réseau"
+
+  - key: alarm_high_pressure
+    name: Alarme haute pression
+    component: binary_sensor
+    device_class: problem
+    address: 3332
+    bit: 13
+    verified: false
+
+  - key: alarm_low_pressure
+    name: Alarme basse pression
+    component: binary_sensor
+    device_class: problem
+    address: 3332
+    bit: 14
+    verified: false
+
+  - key: alarm_antifreeze
+    name: Alarme hors-gel
+    component: binary_sensor
+    device_class: problem
+    address: 3332
+    bit: 3
+    verified: false
+
+  - key: alarm_flow
+    name: Alarme débit / fluxostat
+    component: binary_sensor
+    device_class: problem
+    address: 3332
+    bit: 5
+    verified: false
+
+  - key: alarm_lockout
+    name: Blocage machine
+    component: binary_sensor
+    device_class: problem
+    address: 3333
+    bit: 5
+    verified: false
+
+  # ------------------------------------------------------------- compteurs
+  - key: compressor1_hours
+    name: Heures compresseur 1
+    address: 3585
+    type: uint16
+    unit: "h"
+    device_class: duration
+    state_class: total_increasing
+    verified: false
+
+  - key: compressor2_hours
+    name: Heures compresseur 2
+    address: 3586
+    type: uint16
+    unit: "h"
+    device_class: duration
+    state_class: total_increasing
+    verified: false
+
+  - key: pump_hours
+    name: Heures circulateur
+    address: 3589
+    type: uint16
+    unit: "h"
+    device_class: duration
+    state_class: total_increasing
+    verified: false
 
   # ------------------------------------------------------------- commandes
-  - key: operating_mode
-    name: Mode de fonctionnement
-    component: select
-    table: holding
-    address: 300
-    type: uint16
-    options:
-      0: "Arrêt"
-      1: "Froid"
-      2: "Chaud"
-    writable: true
+  # Valeurs imposées par la doc : n'envoyer que les bits indiqués, rien d'autre.
+  # Un changement de mode coupe les sorties pendant une temporisation (protection
+  # du compresseur) : ne pas l'automatiser à haute fréquence.
+  - key: cmd_start_heating
+    name: Démarrer en chaud
+    component: button
+    address: 1283
+    press_value: 0x8080
+    min_write_interval: 300
+    icon: mdi:sun-thermometer
     verified: false
-    note: "les valeurs 0/1/2 sont à confirmer en changeant le mode au clavier"
+    note: "bits 7 + 15 seuls à 1"
 
-  - key: setpoint_cooling
-    name: Consigne froid
-    component: number
-    table: holding
-    address: 768
-    type: int16
-    scale: 0.1
-    unit: "°C"
-    device_class: temperature
-    min: 5
-    max: 20
-    step: 0.5
-    writable: true
+  - key: cmd_start_cooling
+    name: Démarrer en froid
+    component: button
+    address: 1283
+    press_value: 0x4040
+    min_write_interval: 300
+    icon: mdi:snowflake-thermometer
     verified: false
-    note: "règle Dixell : 1er paramètre du manuel = 768 ; à confirmer"
+    note: "bits 6 + 14 seuls à 1"
 
-  - key: setpoint_heating
-    name: Consigne chaud
-    component: number
-    table: holding
-    address: 769
-    type: int16
-    scale: 0.1
-    unit: "°C"
-    device_class: temperature
-    min: 25
-    max: 50
-    step: 0.5
-    writable: true
+  - key: cmd_stop
+    name: Arrêter
+    component: button
+    address: 1281
+    press_value: 0x0001
+    min_write_interval: 300
+    icon: mdi:power
     verified: false
+    note: "bit 0 seul à 1 ; vérifier que la protection hors-gel reste active à l'arrêt"

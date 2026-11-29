@@ -3,45 +3,51 @@
 Intégration **Home Assistant** des pompes à chaleur **MTA HCygnus Tech** (modèle de
 référence : HCygnus Tech 171) par leur liaison **Modbus RTU**.
 
-MTA ne publie pas la table Modbus de ces PAC. Le projet se déroule donc en deux phases :
+Le régulateur de ces PAC est un **Dixell IC121CX**. MTA ne publie pas sa table Modbus,
+mais l'a transmise sur demande (nov. 2026) : `registers/hcygnus_tech.yaml` reprend
+désormais les adresses **documentées** (sondes, consignes, états, relais, alarmes,
+compteurs, commandes de marche/arrêt et de mode). Le projet se déroule en deux phases :
 
-| | Phase 1 — Identification | Phase 2 — Home Assistant |
+| | Phase 1 — Vérification | Phase 2 — Home Assistant |
 |---|---|---|
-| **But** | retrouver les registres (températures, états, consignes…) | publier la PAC dans Home Assistant |
+| **But** | confirmer sur la machine les registres de la doc (décalage d'adresse, échelle) | publier et piloter la PAC dans Home Assistant |
 | **Matériel** | clé USB-RS485 + ordinateur portable | clé USB-RS485 ou passerelle RS485 ↔ Ethernet/Wi-Fi, dans la chaufferie |
 | **Outils** | `probe`, `scan`, `find`, `watch`, `diff`, `read` | `run` (passerelle MQTT + auto-découverte) |
-| **Guide** | [docs/PHASE1_IDENTIFICATION.md](docs/PHASE1_IDENTIFICATION.md) | [docs/PHASE2_HOME_ASSISTANT.md](docs/PHASE2_HOME_ASSISTANT.md) |
+| **Guide** | [docs/PHASE1_IDENTIFICATION.md](docs/PHASE1_IDENTIFICATION.md) | [docs/PHASE2_HOME_ASSISTANT.md](docs/PHASE2_HOME_ASSISTANT.md), [docs/PILOTAGE.md](docs/PILOTAGE.md) |
 
 ```
  PAC (extérieur) ──RS485, ~20 m── chaufferie ── clé USB / passerelle ── hcygnus2mqtt ──MQTT── Home Assistant
 ```
 
 Câblage et vérification de l'option RS485 : [docs/CABLAGE.md](docs/CABLAGE.md).
+Commandes, consignes, loi d'eau et précautions : [docs/PILOTAGE.md](docs/PILOTAGE.md).
 
-> ⚠️ **Projet communautaire, non affilié à MTA.** La table livrée dans
-> `registers/hcygnus_tech.yaml` est une **hypothèse de départ** : tous ses registres sont
-> `verified: false` tant qu'ils n'ont pas été confirmés sur une vraie machine. Les
-> écritures sont désactivées par défaut.
+> ⚠️ **Projet communautaire, non affilié à MTA.** La table livrée suit la documentation
+> du fabricant, mais tous ses registres restent `verified: false` tant qu'ils n'ont pas été
+> confirmés sur une vraie machine (notamment le décalage d'adresse de ±1 et l'échelle des
+> températures). Les écritures sont désactivées par défaut.
 
 ## Feuille de route
 
-**Phase 1 — Identification**
+**Phase 1 — Vérification**
 - [x] Outils de découverte : `probe`, `scan`, `find`, `watch`, `diff`, `read`
-- [ ] Vérifier la présence de l'option RS485 et relever la référence du régulateur
-- [ ] Établir la liaison (`probe`) : vitesse, parité, adresse esclave
-- [ ] Températures d'eau (entrée / sortie) et extérieure
-- [ ] Haute / basse pression
-- [ ] États : compresseur, circulateur, ventilateur, dégivrage
-- [ ] Mode de fonctionnement et marche / arrêt
-- [ ] Consignes froid / chaud
-- [ ] Alarmes
+- [x] Référence du régulateur : Dixell IC121CX (doc MTA)
+- [x] Table Modbus documentée intégrée (`registers/hcygnus_tech.yaml`)
+- [ ] Vérifier la présence du kit RS485 (Dixell XJRS485) sur la PAC
+- [ ] Établir la liaison (`probe`) : 9600 bauds 8N1 attendus, adresse = paramètre CF34
+- [ ] Confirmer le décalage d'adresse et l'échelle (températures d'eau et extérieure)
+- [ ] Confirmer consignes, états, relais et alarmes (`watch`)
+- [ ] Tester une écriture de consigne, puis les commandes marche / arrêt / mode
 
 **Phase 2 — Home Assistant**
 - [x] Passerelle Modbus → MQTT avec auto-découverte HA
 - [x] Liaison RTU (clé USB) ou TCP (passerelle RS485 ↔ Ethernet/Wi-Fi)
 - [ ] Câble RS485 PAC → chaufferie
 - [ ] Mise en service avec la table vérifiée
-- [ ] Commandes (consignes) depuis Home Assistant
+- [x] Commandes de type bouton (marche chaud / froid, arrêt) et anti-rafale d'écritures
+- [x] Contrôle par relecture des écritures ignorées par le régulateur
+- [ ] Commandes (consignes) depuis Home Assistant, sur table vérifiée
+- [ ] Loi d'eau dans Home Assistant (exemple d'automatisation)
 - [ ] Tableau de bord Home Assistant d'exemple
 
 ## Installation
@@ -59,9 +65,9 @@ hcygnus2mqtt --help
 
 ```bash
 hcygnus2mqtt probe --port COM3 --units 1-10                          # la PAC répond-elle ?
-hcygnus2mqtt scan --port COM3 holding:0-2047 input:0-1023 -o scan_ref.csv
+hcygnus2mqtt scan --port COM3 holding:250-270 holding:765-775 holding:1535-1540 -o scan_ref.csv
 hcygnus2mqtt find scan_ref.csv 44.8 39.6 12.5                         # valeurs lues sur l'afficheur
-hcygnus2mqtt watch --port COM3 holding:0-2047 --noise 2               # puis change la consigne au clavier
+hcygnus2mqtt watch --port COM3 holding:765-775 --noise 2              # puis change la consigne au clavier
 ```
 
 Exemple de sortie de `find` :
@@ -70,8 +76,6 @@ Exemple de sortie de `find` :
 44.8 → 1 candidat(s)
   holding    257  brut=  448  ×0.1 = 44.8   (écart 0.00)
 …
-Adresses proches qui correspondent à plusieurs valeurs (piste prometteuse) :
-  256=39.6, 257=44.8, 258=12.5
 ```
 
 ## Phase 2 en bref
@@ -102,16 +106,25 @@ registers:
 
   - key: compressor_on
     name: Compresseur
-    component: binary_sensor     # sensor | binary_sensor | number | select | switch
-    address: 288
-    bit: 0                       # un bit d'un registre d'état
+    component: binary_sensor     # sensor | binary_sensor | number | select | switch | button
+    address: 2050
+    bit: 8                       # un bit d'un registre d'état
 
-  - key: operating_mode
-    name: Mode
-    component: select
-    address: 300
-    options: {0: "Arrêt", 1: "Froid", 2: "Chaud"}
+  - key: setpoint_heating
+    name: Consigne chaud
+    component: number
+    address: 771
+    scale: 0.1
+    min: 25
+    max: 45
     writable: true
+    min_write_interval: 900      # au plus une écriture tous les 1/4 h
+
+  - key: cmd_start_heating
+    name: Démarrer en chaud
+    component: button            # écrit press_value à chaque appui, jamais lu
+    address: 1283
+    press_value: 0x8080
 ```
 
 ## Développement

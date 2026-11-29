@@ -37,6 +37,8 @@ def config_payload(reg: Register, base: str, dev: dict, availability: str) -> tu
         "availability_topic": availability,
         "device": device_block(dev),
     }
+    if component == "button":
+        payload.pop("state_topic")
     if reg.icon:
         payload["icon"] = reg.icon
     if not reg.verified:
@@ -74,6 +76,8 @@ def config_payload(reg: Register, base: str, dev: dict, availability: str) -> tu
         if reg.device_class:
             payload["device_class"] = reg.device_class
         payload["entity_category"] = "config"
+    elif component == "button":
+        payload.update(command_topic=t["command"], payload_press="PRESS")
     elif component == "select":
         payload.update(command_topic=t["command"], options=list(reg.options.values()))
 

@@ -162,3 +162,77 @@ def test_find_reports_clusters(tmp_path, capsys):
     explore.find(out, [40.1, 45.2, -3.5], 0.2)
     text = capsys.readouterr().out
     assert "256=40.1, 257=45.2, 258=-3.5" in text
+
+
+def test_button_register_and_discovery():
+    r = Register(key="go", name="Go", component="button", address=1283, press_value=0x8080)
+    assert r.writable and r.is_command_only
+    assert r.encode("PRESS") == [0x8080]
+    topic, payload = config_payload(r, "b", {"id": "pac"}, "av")
+    assert topic == "homeassistant/button/pac/go/config"
+    assert payload["payload_press"] == "PRESS" and "state_topic" not in payload
+    with pytest.raises(ValueError):
+        Register(key="x", name="x", component="button")
+
+
+def test_buttons_are_not_polled():
+    regs = [
+        Register(key="st", name="st", address=1283, type="uint16"),
+        Register(key="go", name="go", component="button", address=1283, press_value=1),
+    ]
+    blocks = build_blocks(regs)
+    assert [r.key for b in blocks for r in b.registers] == ["st"]
+
+
+def test_shipped_map_documented_addresses():
+    regs = {r.key: r for r in load_registers(ROOT / "registers" / "hcygnus_tech.yaml")}
+    assert regs["water_in_temp"].address == 257
+    assert regs["setpoint_heating"].address == 771
+    assert regs["cmd_start_heating"].press_value == 0x8080
+    assert regs["cmd_start_cooling"].press_value == 0x4040
+
+
+def _bridge(tmp_path, monkeypatch, regs_yaml, mem):
+    from hcygnus2mqtt import bridge as bridge_mod
+
+    (tmp_path / "regs.yaml").write_text(regs_yaml, encoding="utf-8")
+    (tmp_path / "config.yaml").write_text(
+        "registers: regs.yaml\noptions: {allow_writes: true}\n", encoding="utf-8"
+    )
+    published = []
+
+    class FakeMqtt:
+        def publish(self, topic, payload, retain=False):
+            published.append((topic, payload))
+
+    monkeypatch.setattr(bridge_mod.Bridge, "_make_mqtt", lambda self: FakeMqtt())
+    b = bridge_mod.Bridge(str(tmp_path / "config.yaml"))
+    b.modbus = FakeModbus(mem)
+    return b, published
+
+
+def test_button_write_and_rate_limit(tmp_path, monkeypatch):
+    b, _ = _bridge(
+        tmp_path, monkeypatch,
+        "registers:\n  - {key: go, name: Go, component: button, address: 1283, press_value: 0x8080,"
+        " verified: true, min_write_interval: 300}\n",
+        {("holding", 1283): 0},
+    )
+    b.handle_command("go", "PRESS")
+    assert b.modbus.mem[("holding", 1283)] == 0x8080
+    b.modbus.mem[("holding", 1283)] = 0
+    b.handle_command("go", "PRESS")          # trop tôt : refusé
+    assert b.modbus.mem[("holding", 1283)] == 0
+
+
+def test_ignored_write_is_reported(tmp_path, monkeypatch, caplog):
+    b, published = _bridge(
+        tmp_path, monkeypatch,
+        "registers:\n  - {key: sp, name: Consigne, address: 771, scale: 0.1, component: number,"
+        " writable: true, verified: true, min: 25, max: 45}\n",
+        {("holding", 771): 400},
+    )
+    b.modbus.write = lambda table, address, words: None    # la PAC ignore l'écriture
+    b.handle_command("sp", "38")
+    assert "non prise en compte" in caplog.text
+    assert published[-1] == ("hcygnus2mqtt/hcygnus171/sp/state", "40.0")

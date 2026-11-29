@@ -84,8 +84,13 @@ il faut **les trois** :
 
 Commence par une seule consigne, avec une valeur proche de l'actuelle, en regardant
 l'afficheur de la PAC. La passerelle relit le registre juste après l'écriture et publie
-la valeur réellement appliquée. Les bornes `min` / `max` de la table sont vérifiées avant
-tout envoi.
+la valeur réellement appliquée ; si le régulateur a ignoré l'écriture (afficheur hors de
+sa page principale), le journal le signale. Les bornes `min` / `max` de la table sont
+vérifiées avant tout envoi, et `min_write_interval` refuse les écritures trop rapprochées.
+
+Les commandes de marche / arrêt et de mode sont des **boutons** (`component: button`) :
+chaque appui écrit la valeur `press_value` imposée par la doc. Voir
+[PILOTAGE.md](PILOTAGE.md) avant de les utiliser.
 
 ## 6. Surveillance longue durée
 

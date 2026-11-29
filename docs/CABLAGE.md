@@ -16,15 +16,15 @@ MTA, rubrique « Main Options »). **PAC hors tension, sectionneur coupé**, ouv
 électrique et cherche :
 
 - un bornier marqué `RS485`, `A/B`, `+/-`, `D+/D-` ou `TX/RX` ;
-- ou un petit module enfiché sur le régulateur (chez Dixell : convertisseur type
-  **XJ485** branché sur le port série TTL / « HOT KEY » du régulateur).
+- ou un petit module raccordé au régulateur : le régulateur **Dixell IC121CX** de ces PAC
+  sort en TTL, et la doc MTA le relie au bus par le **kit convertisseur TTL/RS485 Dixell
+  XJRS485**.
 
-Si rien n'est présent, il faut commander l'option RS485 auprès de MTA ou de
-l'installateur. Les régulateurs Dixell n'ont souvent pas de driver RS485 intégré et
-passent par ce convertisseur TTL → RS485.
+Si rien n'est présent, il faut commander l'option RS485 (kit XJRS485) auprès de MTA ou de
+l'installateur.
 
-Relève aussi la **référence exacte du régulateur** (étiquette) : elle aide énormément à
-retrouver la table de registres.
+Relève aussi la **référence exacte du régulateur** (étiquette) et la version firmware :
+la table livrée correspond à l'IC121CX.
 
 ## Le câble jusqu'à la chaufferie
 
@@ -66,6 +66,10 @@ pendant que l'autre travaille.
 ## Si rien ne répond
 
 1. Inverse A et B (la convention varie selon les fabricants — c'est la cause n°1).
-2. Vérifie l'adresse série dans le menu du régulateur (paramètre souvent nommé `Adr`, `SEr` ou `CF..`).
+2. Vérifie l'adresse série dans le menu du régulateur : paramètre **CF34** « Adresse série »
+   (1 à 247, 1 en usine) d'après le manuel MTA. L'extrait générique Dixell/xConnect cite
+   CF44, qui sur ces PAC règle l'affichage du terminal à distance : en cas de doute, regarde
+   le libellé du paramètre. La liaison attendue est 9600 bauds, 8 bits, sans parité, 1 bit
+   de stop.
 3. Lance `hcygnus2mqtt probe` : il essaie les vitesses et parités usuelles.
 4. Vérifie la masse commune et, sur un long câble, la terminaison 120 Ω.
